@@ -1,0 +1,191 @@
+name: New Electron Base CI
+
+on:
+  push:
+    branches: [main, master, develop, test]
+    paths:
+      - "**"
+  pull_request:
+    paths:
+      - "**"
+  workflow_dispatch:
+    inputs:
+      release_env:
+        description: "Release environment"
+        required: true
+        default: test
+        type: choice
+        options:
+          - development
+          - test
+          - production
+      enable_signed_release:
+        description: "Run signed release jobs (requires signing secrets)"
+        required: true
+        default: false
+        type: boolean
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build Test Dist
+        run: npm run build:dist:test
+
+  package:
+    name: Package ${{ matrix.target }}
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win-test-x64
+            script: build:quick:win:test:x64:nosign
+            verifyScript: verify:assets:test:win
+          - os: ubuntu-latest
+            target: linux-test-x64
+            script: build:quick:linux:test:x64
+            verifyScript: verify:assets:test:linux
+          - os: macos-latest
+            target: mac-test-x64
+            script: build:quick:mac:test:x64
+            verifyScript: verify:assets:test:mac
+
+    defaults:
+      run:
+        working-directory: .
+
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Package
+        run: npm run ${{ matrix.script }}
+
+      - name: Verify Packaged Assets
+        run: npm run ${{ matrix.verifyScript }}
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: new-electron-base-${{ matrix.target }}
+          path: release/**
+          if-no-files-found: error
+
+  signed_release:
+    name: Signed Release ${{ matrix.target }}
+    needs: verify
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_signed_release == true && secrets.CSC_LINK != '' && secrets.CSC_KEY_PASSWORD != '' }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win-x64
+            script_dev: build:pkg:win:dev:x64:signed:env
+            script_test: build:pkg:win:test:x64:signed:env
+            script_prod: build:pkg:win:prod:x64:signed:env
+          - os: ubuntu-latest
+            target: linux-x64
+            script_dev: build:pkg:linux:dev:x64:signed:env
+            script_test: build:pkg:linux:test:x64:signed:env
+            script_prod: build:pkg:linux:prod:x64:signed:env
+          - os: macos-latest
+            target: mac-x64
+            script_dev: build:pkg:mac:dev:x64:signed:env
+            script_test: build:pkg:mac:test:x64:signed:env
+            script_prod: build:pkg:mac:prod:x64:signed:env
+
+    defaults:
+      run:
+        working-directory: .
+
+    env:
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Prepare .env.signing
+        shell: bash
+        run: |
+          cat > .env.signing <<EOF
+          CSC_LINK=${CSC_LINK}
+          CSC_KEY_PASSWORD=${CSC_KEY_PASSWORD}
+          APPLE_ID=${APPLE_ID}
+          APPLE_APP_SPECIFIC_PASSWORD=${APPLE_APP_SPECIFIC_PASSWORD}
+          APPLE_TEAM_ID=${APPLE_TEAM_ID}
+          EOF
+
+      - name: Signed Package (development)
+        if: ${{ inputs.release_env == 'development' }}
+        run: npm run ${{ matrix.script_dev }}
+
+      - name: Signed Package (test)
+        if: ${{ inputs.release_env == 'test' }}
+        run: npm run ${{ matrix.script_test }}
+
+      - name: Signed Package (production)
+        if: ${{ inputs.release_env == 'production' }}
+        run: npm run ${{ matrix.script_prod }}
+
+      - name: Upload Signed Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-new-electron-base-${{ matrix.target }}-${{ inputs.release_env }}
+          path: release/**
+          if-no-files-found: error

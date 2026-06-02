@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-electron/
+release/
+coverage/
+*.log
+.vscode-test/
+license-report.json
+sbom.cyclonedx.json
+third-party-notices.txt
+.env.signing

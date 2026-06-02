@@ -1,0 +1,50 @@
+{
+  appId: "io.new.electron.base",
+  productName: "NewElectronBase",
+  asar: true,
+  asarUnpack: ["**/*.node"],
+  extends: null,
+  directories: {
+    output: "release/${version}",
+  },
+  extraResources: [
+    {
+      from: "public/icons",
+      to: "icons",
+      filter: ["**/*"],
+    },
+    {
+      from: "public/fonts",
+      to: "fonts",
+      filter: ["**/*"],
+    },
+  ],
+  files: ["dist", "dist-electron"],
+  mac: {
+    artifactName: "${productName}_${version}_${arch}.${ext}",
+    target: ["dmg"],
+  },
+  win: {
+    artifactName: "${productName}_${version}_${arch}.${ext}",
+    target: [
+      {
+        target: "nsis",
+      },
+    ],
+  },
+  linux: {
+    artifactName: "${productName}_${version}_${arch}.${ext}",
+    target: "deb",
+    maintainer: "new-electron-base",
+  },
+  nsis: {
+    oneClick: false,
+    perMachine: false,
+    allowElevation: true,
+    allowToChangeInstallationDirectory: true,
+    createDesktopShortcut: true,
+    createStartMenuShortcut: true,
+    deleteAppDataOnUninstall: false,
+    shortcutName: "NewElectronBase",
+  },
+}
